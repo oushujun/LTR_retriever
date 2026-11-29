@@ -391,8 +391,9 @@ goto $step;
 Init:
 ## Encode genome sequence IDs if needed
 my $id_mode=0; #always 0 with new encoding; kept for backward compatibility with convert_ltr_finder.pl
-my $raw_id=`grep \\> $genome|wc -l`;
-my $old_id=`grep \\> $genome|sort -u|wc -l`;
+# Counted in one streaming pass and cached next to the genome, so a restarted
+# run (-salvage) reads two numbers instead of rescanning the whole genome.
+my ($raw_id, $old_id) = id_stats($genome);
 
 ##check if duplicated sequences found
 if ($raw_id>$old_id){
@@ -415,7 +416,7 @@ if ($convert_seq_name){
 		}
 	}
 }
-my $new_id=`grep \\> $genome|sort -u|wc -l`;
+my $new_id=(id_stats($genome))[1];
 die "ERROR: Seq ID conversion failed (expected $old_id unique IDs, got $new_id)\n"
 	unless $old_id == $new_id;
 
@@ -927,6 +928,19 @@ LTR Assembly Index (LAI)\n\t$genome.out.LAI
 ###################################################################
 ################# A collection of subroutines #####################
 ###################################################################
+
+# Records and distinct IDs of a FASTA file (see bin/fasta_id_stats.pl). The answer
+# is cached next to the file and reused while its size and modification time do
+# not change, so a genome written as one line per chromosome is not rescanned on
+# every restart. Delete $fasta.idstats to force a recount.
+sub id_stats {
+my ($fasta) = @_;
+my $stats = `"$^X" $script_path/bin/fasta_id_stats.pl -cache "$fasta.idstats" "$fasta"`;
+die "ERROR: failed to count the sequences in $fasta\n" if $? != 0;
+my ($records, $unique) = split /\t/, $stats;
+die "ERROR: unexpected output from fasta_id_stats.pl on $fasta: $stats\n" unless defined $unique;
+return ($records + 0, $unique + 0);
+}
 
 sub cleanTandem {
 ##cleanup the NNNs and tandem sequence
